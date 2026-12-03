@@ -1,0 +1,52 @@
+name: Build Windows installer
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install NSIS
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) { choco install nsis -y --no-progress }
+          "${env:ProgramFiles(x86)}\NSIS" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - run: npm ci
+
+      - name: Build installer
+        run: npm run dist:win
+
+      - name: Read version
+        id: ver
+        shell: bash
+        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Discordify-Setup-${{ steps.ver.outputs.version }}
+          path: dist/Discordify-Setup-*.exe
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.version }}
+          name: Discordify ${{ steps.ver.outputs.version }}
+          body: |
+            Download **Discordify-Setup-${{ steps.ver.outputs.version }}.exe** below and run it.
+            Windows SmartScreen may warn because the installer is unsigned: click **More info → Run anyway**.
+          files: dist/Discordify-Setup-*.exe
+          make_latest: true
