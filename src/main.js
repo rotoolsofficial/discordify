@@ -53,6 +53,7 @@ const ERROR_HINTS = {
   50035: 'Discord rejected the emoji (bad name or image too large — max 256 KB).',
   50001: 'The bot has no access to this server.',
   10004: 'Server not found — is the bot still in it?',
+  10014: 'That emoji no longer exists.',
 };
 
 async function discord(method, route, body, tokenOverride, attempt = 0) {
@@ -155,6 +156,25 @@ handle('emoji:create', async ({ guildId, name, image }) => {
     animated: !!emoji.animated,
     url: `https://cdn.discordapp.com/emojis/${emoji.id}.${emoji.animated ? 'gif' : 'png'}`,
   };
+});
+
+handle('emoji:list', async (guildId) => {
+  if (!/^\d{5,25}$/.test(String(guildId))) throw new Error('Bad guild id');
+  const emojis = await discord('GET', `/guilds/${guildId}/emojis`);
+  return emojis.map((e) => ({
+    id: e.id,
+    name: e.name,
+    animated: !!e.animated,
+    managed: !!e.managed, // integration-managed (e.g. Twitch) emojis can't be deleted
+    url: `https://cdn.discordapp.com/emojis/${e.id}.${e.animated ? 'gif' : 'png'}?size=96`,
+    by: e.user ? (e.user.global_name || e.user.username) : null,
+  }));
+});
+
+handle('emoji:delete', async ({ guildId, emojiId }) => {
+  if (!/^\d{5,25}$/.test(String(guildId)) || !/^\d{5,25}$/.test(String(emojiId))) throw new Error('Bad id');
+  await discord('DELETE', `/guilds/${guildId}/emojis/${emojiId}`);
+  return true;
 });
 
 handle('app:invite', async () => {

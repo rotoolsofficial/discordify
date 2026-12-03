@@ -186,21 +186,22 @@ window.addEventListener('paste', (e) => {
 });
 
 /* fit mode segmented control */
-function moveGlider() {
-  const active = $('button.active', el.fitMode);
-  const g = $('.seg-glider', el.fitMode);
+function moveGlider(container = el.fitMode) {
+  const active = $('button.active', container);
+  const g = $('.seg-glider', container);
+  if (!active || !g || !active.offsetWidth) return;
   g.style.width = `${active.offsetWidth}px`;
   g.style.transform = `translateX(${active.offsetLeft - 4}px)`;
 }
 $$('button', el.fitMode).forEach((b) => b.addEventListener('click', () => {
   $$('button', el.fitMode).forEach((x) => x.classList.toggle('active', x === b));
   state.fit = b.dataset.fit;
-  moveGlider();
+  moveGlider(el.fitMode);
   render();
 }));
 el.keepAnim.addEventListener('change', render);
-requestAnimationFrame(moveGlider);
-window.addEventListener('resize', moveGlider);
+requestAnimationFrame(() => moveGlider(el.fitMode));
+window.addEventListener('resize', () => { moveGlider(el.fitMode); moveGlider($('#mgrFilter')); });
 
 /* ================= name validation ================= */
 el.name.addEventListener('input', () => {
@@ -258,10 +259,11 @@ function renderGuilds() {
   }
   const sorted = [...state.guilds].sort((a, b) => b.canManage - a.canManage || a.name.localeCompare(b.name));
   sorted.forEach((g, i) => {
-    const b = document.createElement('button');
-    b.className = 'guild';
+    const b = document.createElement('div');
+    b.className = 'guild' + (g.canManage ? '' : ' disabled');
+    b.setAttribute('role', 'button');
+    b.tabIndex = g.canManage ? 0 : -1;
     b.style.setProperty('--i', i);
-    b.disabled = !g.canManage;
     b.dataset.id = g.id;
     b.innerHTML = `
       <div class="g-icon">${g.icon ? `<img src="${g.icon}" alt="">` : escapeHtml(guildInitials(g.name))}</div>
@@ -270,9 +272,16 @@ function renderGuilds() {
         <div class="g-sub">${g.canManage ? 'Click to select' : 'Missing “Manage Expressions” permission'}</div>
         <div class="g-meter"><i></i></div>
       </div>
+      <button class="g-manage" title="Manage &amp; remove emojis" aria-label="Manage emojis">
+        <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>
+      </button>
       <div class="g-check"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>`;
-    if (!g.canManage) $('.g-meter', b).remove();
-    b.addEventListener('click', () => toggleGuild(g.id, b));
+    if (!g.canManage) { $('.g-meter', b).remove(); $('.g-manage', b).remove(); }
+    else {
+      b.addEventListener('click', (e) => { if (!e.target.closest('.g-manage')) toggleGuild(g.id, b); });
+      b.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === b) { e.preventDefault(); toggleGuild(g.id, b); } });
+      $('.g-manage', b).addEventListener('click', (e) => { e.stopPropagation(); openManager(g); });
+    }
     list.appendChild(b);
     if (state.selected.has(g.id)) b.classList.add('selected');
     if (state.info.has(g.id)) paintInfo(g.id);
@@ -377,6 +386,135 @@ async function upload() {
   state.busy = false;
   validate();
 }
+
+/* ================= emoji manager (remove emojis) ================= */
+const mgr = {
+  root: $('#manager'), grid: $('#mgrGrid'), title: $('#mgrTitle'), count: $('#mgrCount'), icon: $('#mgrIcon'),
+  search: $('#mgrSearch'), filterEl: $('#mgrFilter'),
+  guild: null, emojis: [], filter: 'all', armed: null, armTimer: 0,
+};
+
+async function openManager(g) {
+  mgr.guild = g;
+  mgr.emojis = [];
+  mgr.search.value = '';
+  mgr.title.textContent = g.name;
+  mgr.icon.innerHTML = g.icon ? `<img src="${g.icon}" alt="">` : escapeHtml(guildInitials(g.name));
+  mgr.count.textContent = 'Loading…';
+  mgr.grid.innerHTML = Array.from({ length: 8 }, () => '<div class="skeleton"></div>').join('');
+  mgr.root.classList.add('open');
+  requestAnimationFrame(() => moveGlider(mgr.filterEl));
+  setTimeout(() => mgr.search.focus(), 350);
+
+  if (!state.info.has(g.id)) refreshInfo(g.id);
+  const r = await discordify.listEmojis(g.id);
+  if (mgr.guild !== g) return; // closed or switched meanwhile
+  if (!r.ok) {
+    mgr.count.textContent = 'Could not load';
+    mgr.grid.innerHTML = `<div class="empty-state"><div class="big">😵</div><b>Couldn't load emojis</b><span>${escapeHtml(r.error)}</span></div>`;
+    return;
+  }
+  mgr.emojis = r.data.sort((a, b) => a.name.localeCompare(b.name));
+  renderManager();
+}
+
+function closeManager() {
+  mgr.root.classList.remove('open');
+  mgr.guild = null;
+  disarm();
+}
+
+function updateMgrCount() {
+  if (!mgr.guild) return;
+  const info = state.info.get(mgr.guild.id);
+  const st = mgr.emojis.filter((e) => !e.animated).length;
+  const an = mgr.emojis.length - st;
+  mgr.count.textContent = info ? `${st} / ${info.limit} static · ${an} / ${info.limit} animated` : `${st} static · ${an} animated`;
+}
+
+function renderManager() {
+  updateMgrCount();
+  const q = mgr.search.value.trim().toLowerCase();
+  const list = mgr.emojis.filter((e) =>
+    (mgr.filter === 'all' || (mgr.filter === 'animated') === e.animated) && (!q || e.name.toLowerCase().includes(q)));
+  mgr.grid.innerHTML = '';
+  if (!list.length) {
+    mgr.grid.innerHTML = mgr.emojis.length
+      ? `<div class="empty-state"><div class="big">🔍</div><b>No matches</b><span>Try another name or filter.</span></div>`
+      : `<div class="empty-state"><div class="big">🫥</div><b>No emojis yet</b><span>Drop an image and add the first one!</span></div>`;
+    return;
+  }
+  list.forEach((e, i) => {
+    const c = document.createElement('div');
+    c.className = 'emoji-card' + (e.managed ? ' locked' : '');
+    c.style.setProperty('--i', i);
+    c.dataset.id = e.id;
+    c.title = `:${e.name}:${e.by ? ` · added by ${e.by}` : ''}${e.managed ? ' · managed by an integration' : ''}`;
+    c.innerHTML = `
+      ${e.animated ? '<span class="e-badge">GIF</span>' : ''}
+      <img src="${e.url}" alt="" loading="lazy" />
+      <span class="e-name">:${escapeHtml(e.name)}:</span>
+      <button class="e-del" aria-label="Delete :${escapeHtml(e.name)}:">
+        <svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>
+        <span class="e-sure">Delete?</span>
+      </button>`;
+    $('.e-del', c).addEventListener('click', (ev) => { ev.stopPropagation(); onDeleteClick(e, c, ev.currentTarget); });
+    mgr.grid.appendChild(c);
+  });
+}
+
+function disarm() {
+  clearTimeout(mgr.armTimer);
+  if (mgr.armed) mgr.armed.classList.remove('confirm');
+  mgr.armed = null;
+}
+
+async function onDeleteClick(emoji, card, btn) {
+  // first click arms the button, a second click within 3s deletes
+  if (mgr.armed !== btn) {
+    disarm();
+    mgr.armed = btn;
+    btn.classList.add('confirm');
+    mgr.armTimer = setTimeout(disarm, 3000);
+    return;
+  }
+  disarm();
+  card.classList.add('deleting');
+  const guild = mgr.guild;
+  const r = await discordify.deleteEmoji({ guildId: guild.id, emojiId: emoji.id });
+  if (!r.ok) {
+    card.classList.remove('deleting');
+    toast(r.error, 'err');
+    return;
+  }
+  mgr.emojis = mgr.emojis.filter((x) => x.id !== emoji.id);
+  const info = state.info.get(guild.id);
+  if (info) {
+    const k = emoji.animated ? 'animated' : 'static';
+    info[k] = Math.max(0, info[k] - 1);
+    const idx = info.names.indexOf(emoji.name);
+    if (idx >= 0) info.names.splice(idx, 1);
+    paintInfo(guild.id);
+    validate();
+  }
+  card.classList.remove('deleting');
+  card.classList.add('gone');
+  card.addEventListener('animationend', () => { if (mgr.guild === guild) renderManager(); }, { once: true });
+  updateMgrCount();
+  toast(`Removed :${emoji.name}: from ${guild.name}`, 'ok', emoji.url);
+}
+
+mgr.search.addEventListener('input', renderManager);
+$$('button', mgr.filterEl).forEach((b) => b.addEventListener('click', () => {
+  $$('button', mgr.filterEl).forEach((x) => x.classList.toggle('active', x === b));
+  mgr.filter = b.dataset.filter;
+  moveGlider(mgr.filterEl);
+  renderManager();
+}));
+$$('[data-close]', mgr.root).forEach((x) => x.addEventListener('click', closeManager));
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && mgr.root.classList.contains('open')) closeManager();
+});
 
 /* ================= confetti ================= */
 const cv = $('#confetti');

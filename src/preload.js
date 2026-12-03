@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld('discordify', {
   guilds: () => ipcRenderer.invoke('guilds:list'),
   guildInfo: (id) => ipcRenderer.invoke('guilds:info', id),
   createEmoji: (payload) => ipcRenderer.invoke('emoji:create', payload),
+  listEmojis: (guildId) => ipcRenderer.invoke('emoji:list', guildId),
+  deleteEmoji: (payload) => ipcRenderer.invoke('emoji:delete', payload),
   invite: () => ipcRenderer.invoke('app:invite'),
   open: (url) => ipcRenderer.invoke('app:open', url),
   win: {

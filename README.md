@@ -19,6 +19,9 @@ Drop an image and pick a server. It becomes a Discord emoji.
 - Select one or more servers. Each shows how many emoji slots are used.
 - Click **Add emoji** (or press `Ctrl+Enter`).
 
+## Removing emojis
+Hover over a server and click the grid icon to open its emoji manager. Search or filter by Static or GIF. Click the trash icon on an emoji, then click **Delete?** within 3 seconds to confirm. Emojis managed by integrations, like Twitch, can't be deleted, so they don't get a trash icon.
+
 ## Build the Windows installer (Discordify-Setup-x.y.z.exe)
 You need NSIS's `makensis` command: on Windows install it from https://nsis.sourceforge.io, on Linux run `apt install nsis`, on macOS run `brew install makensis`. Wine isn't needed.
 ```bash

@@ -153,6 +153,35 @@
     </div>
   </div>
 
+  <!-- emoji manager drawer -->
+  <div id="manager" class="drawer">
+    <div class="drawer-scrim" data-close></div>
+    <aside class="drawer-card">
+      <header class="drawer-head">
+        <div class="g-icon" id="mgrIcon"></div>
+        <div class="drawer-title">
+          <h3 id="mgrTitle">Server</h3>
+          <span id="mgrCount" class="g-sub">Loading…</span>
+        </div>
+        <button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </header>
+      <div class="drawer-tools">
+        <div class="search">
+          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="mgrSearch" placeholder="Search emojis" spellcheck="false" autocomplete="off" />
+        </div>
+        <div class="segmented small" id="mgrFilter">
+          <button data-filter="all" class="active">All</button>
+          <button data-filter="static">Static</button>
+          <button data-filter="animated">GIF</button>
+          <span class="seg-glider"></span>
+        </div>
+      </div>
+      <div id="mgrGrid" class="emoji-grid"></div>
+      <footer class="drawer-foot">Click <b>🗑</b> then confirm to delete. This can't be undone.</footer>
+    </aside>
+  </div>
+
   <div id="toasts" class="toasts"></div>
 
   <script src="app.js"></script>
