@@ -60,14 +60,18 @@ async function discord(method, route, body, tokenOverride, attempt = 0) {
   const token = tokenOverride || getToken();
   if (!token) throw new Error('No bot token configured.');
 
+  const headers = {
+    Authorization: `Bot ${token}`,
+    'User-Agent': 'DiscordBot (https://github.com/discordify, 1.0.0)',
+  };
+  // Only declare JSON when there is a body: Discord answers an empty body that
+  // claims to be JSON (e.g. on DELETE) with 400 "invalid JSON".
+  if (body !== undefined && body !== null) headers['Content-Type'] = 'application/json';
+
   const res = await fetch(API + route, {
     method,
-    headers: {
-      Authorization: `Bot ${token}`,
-      'Content-Type': 'application/json',
-      'User-Agent': 'DiscordBot (https://github.com/discordify, 1.0.0)',
-    },
-    body: body ? JSON.stringify(body) : undefined,
+    headers,
+    body: body !== undefined && body !== null ? JSON.stringify(body) : undefined,
   });
 
   if (res.status === 429 && attempt < 3) {
